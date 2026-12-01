@@ -314,6 +314,8 @@ Look at the sync bar:
 - **Sync needs PIN refresh** means the user should enter the same 4-digit PIN to refresh the session.
 - **Sync failed - retry available** means tap **Sync Now** after connectivity returns.
 
+On the TV dashboard, **Cached workspace data** shows that coverage is from the last saved snapshot. The map can still load while the browser is online. If you see **Dashboard session needs PIN refresh**, enter the current 4-digit PIN and choose **Refresh dashboard**. The dashboard requests live coverage again even when there are no saved visits to upload. If the browser goes offline and the map is unavailable, use the priority list until the connection returns.
+
 Optional visit indicators are generic location-visit counts only. They are not tied to specific people, departments, counseling cases, or referral details. Do not enter sensitive information.
 
 ## Optional: Local Testing With Terminal

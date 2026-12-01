@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- None.
+- Refresh live workspace data immediately after a successful PIN refresh, including when there are no queued visits.
+- Keep the TV dashboard map available while the browser is online and coverage is displayed from a saved snapshot.
 
 ## v0.6.0-beta - 2026-07-11
 

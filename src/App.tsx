@@ -3949,7 +3949,7 @@ function KioskMap({
       data-marker-count={displayLocations.length}
     >
       <div className="kiosk-map-overlay" aria-hidden="true">
-        {projectedMarkers.map((marker) => {
+        {mapReady && projectedMarkers.map((marker) => {
           const priority = priorityLocationIds.has(marker.location.id);
           return (
             <div
@@ -3998,6 +3998,7 @@ function KioskDashboard({
   const [leaderboardMessage, setLeaderboardMessage] = useState('');
   const [fullscreen, setFullscreen] = useState(Boolean(document.fullscreenElement));
   const [fullscreenMessage, setFullscreenMessage] = useState('');
+  const [online, setOnline] = useState(() => navigator.onLine);
   const activeUnits = useMemo(() => bootstrap.units.filter((unit) => unit.active), [bootstrap.units]);
   const locations = useMemo(() => getCachedLocationSummaries(activeUnits), [activeUnits]);
   const workspaceTitle = bootstrap.installationName || workspace?.installationName || workspace?.name || 'Deckplating';
@@ -4047,6 +4048,16 @@ function KioskDashboard({
     const handleFullscreenChange = () => setFullscreen(Boolean(document.fullscreenElement));
     document.addEventListener('fullscreenchange', handleFullscreenChange);
     return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
+  }, []);
+
+  useEffect(() => {
+    const updateOnline = () => setOnline(navigator.onLine);
+    window.addEventListener('online', updateOnline);
+    window.addEventListener('offline', updateOnline);
+    return () => {
+      window.removeEventListener('online', updateOnline);
+      window.removeEventListener('offline', updateOnline);
+    };
   }, []);
 
   useEffect(() => {
@@ -4168,7 +4179,7 @@ function KioskDashboard({
               mapDefaultLatitude={bootstrap.mapDefaultLatitude}
               mapDefaultLongitude={bootstrap.mapDefaultLongitude}
               priorityLocationIds={priorityLocationIds}
-              offlineMode={cachedMode || !navigator.onLine}
+              offlineMode={!online}
             />
           </section>
 
@@ -6117,7 +6128,7 @@ export default function App() {
   const [refreshPin, setRefreshPin] = useState('');
   const [updateReady, setUpdateReady] = useState(false);
   const [applyUpdate, setApplyUpdate] = useState<(() => Promise<void>) | null>(null);
-  const syncInFlight = useRef<{ key: string; promise: Promise<void> } | null>(null);
+  const syncInFlight = useRef<{ key: string; promise: Promise<'empty' | void> } | null>(null);
   const syncStateRef = useRef(syncState);
   const contextEpoch = useRef(0);
   const kioskAuthDialog = useRef<HTMLDivElement | null>(null);
@@ -6378,6 +6389,7 @@ export default function App() {
       }
       setCachedMode(false);
       setCachedAt(null);
+      setSyncState((current) => current === 'offline' ? 'synced' : current);
       try {
         await saveBootstrapSnapshot(nextBootstrap);
         if (requestIsStale()) return;
@@ -6471,7 +6483,7 @@ export default function App() {
         setSyncState(cachedMode ? 'offline' : 'synced');
         setSyncMessage('');
       }
-      return;
+      return 'empty' as const;
     }
     setSyncState('pending');
     const persistBatch = async (next: PendingVisitBatch) => {
@@ -6589,6 +6601,7 @@ export default function App() {
       setSyncMessage('Online and synced.');
     }
     await load(currentIdentity);
+    return;
   }
 
   async function discardFailedBatch(batch: PendingVisitBatch) {
@@ -6627,7 +6640,7 @@ export default function App() {
     const promise = syncPendingOnce(currentIdentity);
     syncInFlight.current = { key, promise };
     try {
-      await promise;
+      return await promise;
     } finally {
       if (syncInFlight.current?.promise === promise) syncInFlight.current = null;
     }
@@ -6636,6 +6649,7 @@ export default function App() {
   async function refreshSession(event: FormEvent) {
     event.preventDefault();
     if (!identity || !/^\d{4}$/.test(refreshPin)) return;
+    const requestEpoch = contextEpoch.current;
     try {
       const result = await api<{ deviceId: string; sessionToken: string; organizationId?: string | null }>('/api/device/register', {
         method: 'POST',
@@ -6647,18 +6661,20 @@ export default function App() {
           organizationId: identity.organizationId ?? workspace?.id ?? null,
         }),
       });
+      if (contextEpoch.current !== requestEpoch) return;
       const next = {
         ...identity,
         organizationId: result.organizationId ?? identity.organizationId ?? null,
         deviceId: result.deviceId,
         sessionToken: result.sessionToken,
       };
-      contextEpoch.current += 1;
+      const refreshedEpoch = ++contextEpoch.current;
       writeStoredJson(identityKey, next);
       setIdentity(next);
       setRefreshPin('');
       setSyncState('pending');
-      await syncPending(next);
+      const syncResult = await syncPending(next);
+      if (syncResult === 'empty' && contextEpoch.current === refreshedEpoch) await load(next);
     } catch (err) {
       setSyncMessage(err instanceof Error ? err.message : 'PIN refresh failed.');
     }

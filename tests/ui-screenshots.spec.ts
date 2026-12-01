@@ -609,6 +609,58 @@ test('honors reduced motion and mobile touch target minimums', async ({ page }, 
   if (testInfo.project.name === 'mobile') await expectMobileTouchTargets(page);
 });
 
+for (const kiosk of [false, true]) {
+  test(`fetches live workspace data after PIN refresh with no queued visits (${kiosk ? 'kiosk' : 'main app'})`, async ({ page }) => {
+    await mockAppApi(page);
+    let refreshUsed = false;
+    await page.route('**/api/device/register', async (route) => {
+      if (!refreshUsed) return route.fallback();
+      await route.fulfill({
+        json: {
+          organizationId: workspace.id,
+          deviceId: '33333333-3333-4333-8333-333333333333',
+          sessionToken: 'refreshed-session-token',
+        },
+      });
+    });
+
+    const appPath = kiosk ? '/?kiosk=1' : '/';
+    await page.goto(appPath);
+    await page.getByLabel('4-digit PIN').fill('2468');
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect.poll(async () => (await readOfflineRecords(page, 'bootstrap')).length).toBe(1);
+    expect(await readOfflineRecords(page, 'pendingBatches')).toEqual([]);
+
+    await page.route('**/api/bootstrap', async (route) => {
+      if (route.request().headers().authorization === 'Bearer refreshed-session-token') return route.fallback();
+      await route.fulfill({ status: 403, json: { error: 'Authentication required.' } });
+    });
+    refreshUsed = true;
+    await page.reload();
+    const pin = page.getByLabel(kiosk ? 'Current PIN' : 'Enter your current PIN to refresh sync', { exact: true });
+    await expect(pin).toBeVisible();
+    await pin.fill('2468');
+    const liveBootstrap = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === '/api/bootstrap' && response.ok() &&
+      response.request().headers().authorization === 'Bearer refreshed-session-token',
+    );
+    await page.getByRole('button', { name: kiosk ? 'Refresh dashboard' : 'Refresh', exact: true }).click();
+    await liveBootstrap;
+    await expect(pin).toBeHidden();
+    if (kiosk) {
+      await expect(page.getByText('Live workspace data')).toBeVisible();
+      await expect(page.getByTestId('kiosk-map-marker')).toHaveCount(locations.length);
+    } else {
+      await expect(page.getByRole('status').filter({ hasText: 'Online and synced' })).toBeVisible();
+    }
+    const expectedErrors = [
+      'API response: GET /api/bootstrap returned 403',
+      'console.error: Failed to load resource: the server responded with a status of 403 (Forbidden)',
+    ];
+    browserErrors.set(page, (browserErrors.get(page) ?? []).filter((entry) => !expectedErrors.includes(entry)));
+  });
+}
+
 test('traps kiosk PIN-refresh focus and restores it after recovery', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop', 'Hardware keyboard focus trapping is covered in the desktop project.');
   await mockAppApi(page);
@@ -1044,6 +1096,12 @@ test('preserves cached identity and queued visits when a workspace kiosk link ca
 
   await page.goto('/?workspace=demo&kiosk=1');
   await expect(page.getByRole('heading', { name: 'Demo Installation' })).toBeVisible();
+  await expect(page.getByText('Cached workspace data')).toBeVisible();
+  await expect(page.getByTestId('kiosk-map-marker')).toHaveCount(locations.length);
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+    window.dispatchEvent(new Event('offline'));
+  });
   await expect(page.getByText('Map unavailable offline. Use the priority list.')).toBeVisible();
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('deckplate.identity') ?? 'null')?.teamMemberId)).toBe(teamMembers[0].id);
   await expect.poll(async () => (await readOfflineRecords(page, 'pendingBatches')).some((record: any) => record.clientBatchId === pendingId)).toBe(true);
