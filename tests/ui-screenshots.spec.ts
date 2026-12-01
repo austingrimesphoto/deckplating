@@ -549,7 +549,7 @@ test('supports keyboard-only identity entry with visible logical focus', async (
     'Check In': 'CH Doe',
     Coverage: 'Needs attention first',
     Map: 'Mapped locations',
-    Scores: 'Meaningful coverage',
+    Scores: 'Weekly and monthly leaders',
     Admin: 'Admin',
     Account: 'Change PIN',
   };

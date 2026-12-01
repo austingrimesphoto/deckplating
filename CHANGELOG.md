@@ -4,6 +4,7 @@
 
 - Refresh live workspace data immediately after a successful PIN refresh, including when there are no queued visits.
 - Keep the TV dashboard map available while the browser is online and coverage is displayed from a saved snapshot.
+- Update Vite and the offline build dependencies to resolve the npm audit findings.
 
 ## v0.6.0-beta - 2026-07-11
 
